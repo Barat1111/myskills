@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MySkills</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@900&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#080808;color:#f2f2f2;font:16px/1.5 Nunito,system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:28px 18px}
+h1{font:900 2.2rem 'Cinzel Decorative',serif;color:#d4af37;text-align:center;margin:0 0 20px}
+h2{font-size:1.1rem}
+input,button{box-sizing:border-box;width:100%;min-height:48px;margin-bottom:10px;padding:0 18px;border-radius:26px;border:1px solid #c0c0c0;background:#151515;color:#fff;font:16px Nunito,sans-serif}
+button{border:0;background:#d4af37;color:#111;font-weight:700;cursor:pointer}
+button.alt{background:none;border:1px solid #c0c0c0;color:#f2f2f2}
+button:disabled{opacity:.5}
+.row{border-bottom:1px solid #333;padding:12px 0}
+.mut{color:#b5b5b5}
+#msg{min-height:1.5em;color:#fff1b8;text-align:center}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>MySkills</h1>
+<p id="msg" role="alert"></p>
+
+<section id="auth">
+<input id="email" type="email" placeholder="E-poçt" aria-label="E-poçt" autocomplete="email">
+<input id="pass" type="password" placeholder="Şifrə (ən azı 8 simvol)" aria-label="Şifrə">
+<button id="up">Qeydiyyatdan keç</button>
+<button id="in" class="alt">Daxil ol</button>
+</section>
+
+<section id="setup" hidden>
+<h2>Profilinizi yaradın</h2>
+<input id="user" placeholder="İstifadəçi adı (3–20 simvol)" aria-label="İstifadəçi adı" maxlength="20">
+<input id="job" placeholder="Bacarığınız, məsələn: aşpaz" aria-label="Bacarıq" maxlength="40">
+<button id="save">Profili yadda saxla</button>
+</section>
+
+<section id="home" hidden>
+<h2 id="me"></h2>
+<input id="q" type="search" placeholder="Bacarıq və ya insan axtar" aria-label="Axtarış">
+<div id="list"></div>
+<button id="out" class="alt" style="margin-top:24px">Çıxış</button>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db = supabase.createClient(
+  'https://vxmtpfadjauwwwadooxb.supabase.co',
+  'sb_publishable_ZHSkyh-jsr7KpEBzIIxERQ_UhS13fRz'
+);
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t || '';
+const view = id => ['auth','setup','home'].forEach(s => $(s).hidden = s !== id);
+let uid;
+
+async function start(){
+  const { data:{ session } } = await db.auth.getSession();
+  if(!session) return view('auth');
+  uid = session.user.id;
+  const { data, error } = await db.from('profiles').select('*').eq('id', uid).maybeSingle();
+  if(error) return say('Profil yüklənmədi: ' + error.message);
+  if(!data) return view('setup');
+  $('me').textContent = 'Salam, ' + data.username;
+  view('home');
+  people('');
+}
+
+async function people(text){
+  const q = text.replace(/[^\p{L}\p{N}_. ]/gu, '').trim();
+  let req = db.from('profiles').select('username,profession').order('created_at', { ascending:false }).limit(30);
+  if(q) req = req.or(`username.ilike."%${q}%",profession.ilike."%${q}%"`);
+  const { data, error } = await req;
+  if(error) return say('Axtarış alınmadı: ' + error.message);
+  $('list').replaceChildren(...data.map(p => {
+    const d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('div');
+    d.className = 'row'; s.className = 'mut';
+    b.textContent = p.username; s.textContent = p.profession || '';
+    d.append(b, s); return d;
+  }));
+  if(!data.length) $('list').textContent = 'Hələ heç kim tapılmadı.';
+}
+
+async function auth(fn){
+  const email = $('email').value.trim(), password = $('pass').value;
+  if(!email || password.length < 8) return say('E-poçt və ən azı 8 simvolluq şifrə yazın.');
+  say('Gözləyin…');
+  const { data, error } = await db.auth[fn]({ email, password });
+  if(error) return say('Alınmadı: ' + error.message);
+  if(!data.session) return say('E-poçtunuza gələn linki təsdiqləyin, sonra daxil olun.');
+  say(); start();
+}
+$('up').onclick = () => auth('signUp');
+$('in').onclick = () => auth('signInWithPassword');
+
+$('save').onclick = async () => {
+  const username = $('user').value.trim(), profession = $('job').value.trim();
+  if(!/^[\p{L}\p{N}_.]{3,20}$/u.test(username)) return say('Ad 3–20 simvol olsun: hərf, rəqəm, nöqtə və ya _.');
+  $('save').disabled = true;
+  const { error } = await db.from('profiles').insert({ id:uid, username, profession });
+  $('save').disabled = false;
+  if(error) return say(error.code === '23505' ? 'Bu ad tutulub.' : 'Alınmadı: ' + error.message);
+  say(); start();
+};
+let t;
+$('q').oninput = () => { clearTimeout(t); t = setTimeout(() => people($('q').value), 300); };
+$('out').onclick = async () => { await db.auth.signOut(); say(); view('auth'); };
+start();
+</script>
+</body>
+</html>
