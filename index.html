@@ -6,26 +6,24 @@
 <title>MySkills</title>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@900&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
 <style>
-body{margin:0;background:#080808;color:#f2f2f2;font:16px/1.5 Nunito,system-ui,sans-serif}
+body{margin:0;background:#fff;color:#00573F;font:16px/1.5 Nunito,system-ui,sans-serif}
 main{max-width:440px;margin:auto;padding:28px 18px}
-h1{font:900 2.2rem 'Cinzel Decorative',serif;color:#d4af37;text-align:center;margin:0 0 20px}
+h1{font:900 2.2rem 'Cinzel Decorative',serif;text-align:center;margin:0 0 20px}
 h2{font-size:1.1rem}
-input,button{box-sizing:border-box;width:100%;min-height:48px;margin-bottom:10px;padding:0 18px;border-radius:26px;border:1px solid #c0c0c0;background:#151515;color:#fff;font:16px Nunito,sans-serif}
-button{border:0;background:#d4af37;color:#111;font-weight:700;cursor:pointer}
-button.alt{background:none;border:1px solid #c0c0c0;color:#f2f2f2}
-button:disabled{opacity:.5}
-.row{border-bottom:1px solid #333;padding:12px 0}
-.mut{color:#b5b5b5}
-#msg{min-height:1.5em;color:#fff1b8;text-align:center}
-[hidden]{display:none}
-body{background:#fff;color:#00573F}
-h1,h2,#msg{color:#00573F}
-input{background:#fff;color:#00573F;border:2px solid #00573F}
+input,button{box-sizing:border-box;width:100%;min-height:48px;margin-bottom:10px;padding:0 18px;border-radius:26px;border:2px solid #00573F;background:#fff;color:#00573F;font:16px Nunito,sans-serif}
 input::placeholder{color:#6b9c8c}
-button{background:#00573F;color:#fff}
-button.alt{background:#fff;color:#00573F;border:2px solid #00573F}
-.row{border-bottom:1px solid #cfe3dc}
-.mut{color:#4f7f70}</style>
+button{background:#00573F;color:#fff;font-weight:700;cursor:pointer}
+button.alt{background:#fff;color:#00573F}
+button:disabled{opacity:.5}
+.row{display:flex;align-items:center;gap:12px;border-bottom:1px solid #cfe3dc;padding:12px 0}
+.mut{color:#4f7f70}
+.ava{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;overflow:hidden;background:#e4f1ed;font-weight:700;font-size:1.2rem}
+.ava img{width:100%;height:100%;object-fit:cover}
+.ava.big{width:112px;height:112px;font-size:2.6rem;margin:0 auto 12px}
+#me{text-align:center}
+#msg{min-height:1.5em;text-align:center}
+[hidden]{display:none}
+</style>
 </head>
 <body>
 <main>
@@ -47,7 +45,10 @@ button.alt{background:#fff;color:#00573F;border:2px solid #00573F}
 </section>
 
 <section id="home" hidden>
+<div id="myava"></div>
 <h2 id="me"></h2>
+<input id="file" type="file" accept="image/*" hidden>
+<button id="photo" class="alt">Profil şəkli seç</button>
 <input id="q" type="search" placeholder="Bacarıq və ya insan axtar" aria-label="Axtarış">
 <div id="list"></div>
 <button id="out" class="alt" style="margin-top:24px">Çıxış</button>
@@ -65,6 +66,16 @@ const say = t => $('msg').textContent = t || '';
 const view = id => ['auth','setup','home'].forEach(s => $(s).hidden = s !== id);
 let uid;
 
+function avatar(p, big){
+  const d = document.createElement('div');
+  d.className = big ? 'ava big' : 'ava';
+  if(p.avatar_url){
+    const i = document.createElement('img');
+    i.src = p.avatar_url; i.alt = p.username; d.append(i);
+  } else d.textContent = p.username.charAt(0).toUpperCase();
+  return d;
+}
+
 async function start(){
   const { data:{ session } } = await db.auth.getSession();
   if(!session) return view('auth');
@@ -73,24 +84,66 @@ async function start(){
   if(error) return say('Profil yüklənmədi: ' + error.message);
   if(!data) return view('setup');
   $('me').textContent = 'Salam, ' + data.username;
+  $('myava').replaceChildren(avatar(data, true));
   view('home');
   people('');
 }
 
 async function people(text){
   const q = text.replace(/[^\p{L}\p{N}_. ]/gu, '').trim();
-  let req = db.from('profiles').select('username,profession').order('created_at', { ascending:false }).limit(30);
+  let req = db.from('profiles').select('username,profession,avatar_url').order('created_at', { ascending:false }).limit(30);
   if(q) req = req.or(`username.ilike."%${q}%",profession.ilike."%${q}%"`);
   const { data, error } = await req;
   if(error) return say('Axtarış alınmadı: ' + error.message);
   $('list').replaceChildren(...data.map(p => {
-    const d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('div');
+    const d = document.createElement('div'), x = document.createElement('div'),
+          b = document.createElement('b'), s = document.createElement('div');
     d.className = 'row'; s.className = 'mut';
     b.textContent = p.username; s.textContent = p.profession || '';
-    d.append(b, s); return d;
+    x.append(b, s); d.append(avatar(p), x); return d;
   }));
   if(!data.length) $('list').textContent = 'Hələ heç kim tapılmadı.';
 }
+
+// Şəkli kvadrat kəsib kiçildir (400×400)
+function shrink(file){
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(img.width, img.height), c = document.createElement('canvas');
+      c.width = c.height = 400;
+      c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 400, 400);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => b ? ok(b) : no(new Error('Şəkil hazırlanmadı')), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => no(new Error('Bu şəkil açılmadı'));
+    img.src = url;
+  });
+}
+
+$('photo').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if(!file) return;
+  $('photo').disabled = true;
+  say('Şəkil yüklənir…');
+  try {
+    const blob = await shrink(file);
+    const path = `${uid}/${Date.now()}.jpg`;
+    const up = await db.storage.from('avatars').upload(path, blob, { contentType:'image/jpeg' });
+    if(up.error) throw up.error;
+    const avatar_url = db.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+    const res = await db.from('profiles').update({ avatar_url }).eq('id', uid).select();
+    if(res.error) throw res.error;
+    if(!res.data.length) throw new Error('profil yenilənmədi (icazə yoxdur)');
+    await start();
+    say('Şəkil yadda saxlandı.');
+  } catch(e) {
+    say('Alınmadı: ' + e.message);
+  }
+  $('photo').disabled = false;
+  $('file').value = '';
+};
 
 async function auth(fn){
   const email = $('email').value.trim(), password = $('pass').value;
