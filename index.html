@@ -22,6 +22,8 @@ button:disabled{opacity:.5}
 .ava.big{width:112px;height:129px;font-size:2.6rem;margin:0 auto 12px}
 #me{text-align:center}
 #msg{min-height:1.5em;text-align:center}
+.clip{border-bottom:1px solid #cfe3dc;padding:12px 0}
+.clip video{width:100%;max-height:70vh;border-radius:16px;background:#000}
 [hidden]{display:none}
 </style>
 </head>
@@ -49,8 +51,17 @@ button:disabled{opacity:.5}
 <h2 id="me"></h2>
 <input id="file" type="file" accept="image/*" hidden>
 <button id="photo" class="alt">Profil şəkli seç</button>
+
+<h2>Video paylaş</h2>
+<input id="title" placeholder="Videonun adı" aria-label="Videonun adı" maxlength="80">
+<input id="vfile" type="file" accept="video/*" hidden>
+<button id="vbtn">Video seç və yüklə</button>
+
 <input id="q" type="search" placeholder="Bacarıq və ya insan axtar" aria-label="Axtarış">
 <div id="list"></div>
+
+<h2 id="vhead">Videolar</h2>
+<div id="clips"></div>
 <button id="out" class="alt" style="margin-top:24px">Çıxış</button>
 </section>
 </main>
@@ -64,7 +75,7 @@ const db = supabase.createClient(
 const $ = id => document.getElementById(id);
 const say = t => $('msg').textContent = t || '';
 const view = id => ['auth','setup','home'].forEach(s => $(s).hidden = s !== id);
-let uid;
+let uid, owner = false;
 
 function avatar(p, big){
   const d = document.createElement('div');
@@ -85,8 +96,12 @@ async function start(){
   if(!data) return view('setup');
   $('me').textContent = 'Salam, ' + data.username;
   $('myava').replaceChildren(avatar(data, true));
+  const a = await db.from('admins').select('user_id').eq('user_id', uid);
+  owner = !!(a.data && a.data.length);
+  $('vhead').textContent = owner ? 'Videolar (sahib paneli)' : 'Videolar';
   view('home');
   people('');
+  clips();
 }
 
 async function people(text){
@@ -104,6 +119,71 @@ async function people(text){
   }));
   if(!data.length) $('list').textContent = 'Hələ heç kim tapılmadı.';
 }
+
+async function clips(){
+  const { data, error } = await db.from('clips').select('*, profiles(username)').order('created_at', { ascending:false }).limit(20);
+  if(error) return say('Videolar yüklənmədi: ' + error.message);
+  $('clips').replaceChildren(...data.map(c => {
+    const d = document.createElement('div'), b = document.createElement('b'),
+          s = document.createElement('div'), v = document.createElement('video');
+    d.className = 'clip'; s.className = 'mut';
+    b.textContent = c.title; s.textContent = c.profiles.username;
+    v.controls = true; v.playsInline = true; v.preload = 'metadata';
+    v.src = db.storage.from('videos').getPublicUrl(c.path).data.publicUrl + '#t=0.1';
+    d.append(b, s, v);
+    if(owner || c.user_id === uid){
+      const x = document.createElement('button');
+      x.className = 'alt'; x.textContent = 'Videonu sil';
+      x.onclick = () => remove(c, x);
+      d.append(x);
+    }
+    return d;
+  }));
+  if(!data.length) $('clips').textContent = 'Hələ video yoxdur. İlk videonu siz paylaşın.';
+}
+
+async function remove(c, button){
+  if(!confirm(`“${c.title}” videosu silinsin?`)) return;
+  button.disabled = true;
+  const file = await db.storage.from('videos').remove([c.path]);
+  const row = file.error ? file : await db.from('clips').delete().eq('id', c.id).select();
+  if(row.error || !row.data.length){
+    button.disabled = false;
+    return say('Silinmədi: ' + (row.error ? row.error.message : 'icazə yoxdur'));
+  }
+  say('Video silindi.');
+  clips();
+}
+
+$('vbtn').onclick = () => {
+  if(!$('title').value.trim()) return say('Əvvəlcə videonun adını yazın.');
+  $('vfile').click();
+};
+$('vfile').onchange = async () => {
+  const file = $('vfile').files[0];
+  if(!file) return;
+  $('vfile').value = '';
+  if(file.size > 50 * 1024 * 1024) return say('Video 50 MB-dan böyükdür. Daha qısa video seçin.');
+  $('vbtn').disabled = true;
+  say('Video yüklənir, gözləyin…');
+  try {
+    const ext = file.name.split('.').pop().toLowerCase();
+    const path = `${uid}/${Date.now()}.${ext}`;
+    const up = await db.storage.from('videos').upload(path, file, { contentType:file.type });
+    if(up.error) throw up.error;
+    const res = await db.from('clips').insert({ user_id:uid, title:$('title').value.trim(), path });
+    if(res.error){
+      await db.storage.from('videos').remove([path]);
+      throw res.error;
+    }
+    $('title').value = '';
+    say('Video paylaşıldı.');
+    clips();
+  } catch(e) {
+    say('Alınmadı: ' + e.message);
+  }
+  $('vbtn').disabled = false;
+};
 
 // Şəkli kvadrat kəsib kiçildir (400×400)
 function shrink(file){
