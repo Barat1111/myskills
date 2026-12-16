@@ -52,6 +52,9 @@ button:disabled{opacity:.5}
 <p id="mine" class="mut" style="text-align:center"></p>
 <input id="file" type="file" accept="image/*" hidden>
 <button id="photo" class="alt">Profil şəkli seç</button>
+<button id="delphoto" class="alt">Profil şəklini sil</button>
+<input id="newname" aria-label="Yeni istifadəçi adı" maxlength="20">
+<button id="rename" class="alt">Adı dəyiş</button>
 
 <h2>Video paylaş</h2>
 <input id="title" placeholder="Videonun adı" aria-label="Videonun adı" maxlength="80">
@@ -113,6 +116,8 @@ async function start(){
   const a = await db.from('admins').select('user_id').eq('user_id', uid);
   owner = !!(a.data && a.data.length);
   $('vhead').textContent = owner ? 'Videolar (sahib paneli)' : 'Videolar';
+  $('delphoto').hidden = !data.avatar_url;
+  $('newname').value = data.username;
   view('home');
   people('');
   clips();
@@ -241,6 +246,39 @@ $('file').onchange = async () => {
   }
   $('photo').disabled = false;
   $('file').value = '';
+};
+
+$('delphoto').onclick = async () => {
+  if(!confirm('Profil şəkli silinsin?')) return;
+  $('delphoto').disabled = true;
+  try {
+    const old = await db.storage.from('avatars').list(uid);
+    if(old.error) throw old.error;
+    if(old.data.length){
+      const del = await db.storage.from('avatars').remove(old.data.map(f => `${uid}/${f.name}`));
+      if(del.error) throw del.error;
+    }
+    const res = await db.from('profiles').update({ avatar_url:null }).eq('id', uid).select();
+    if(res.error) throw res.error;
+    if(!res.data.length) throw new Error('icazə yoxdur');
+    await start();
+    say('Şəkil silindi.');
+  } catch(e) {
+    say('Silinmədi: ' + e.message);
+  }
+  $('delphoto').disabled = false;
+};
+
+$('rename').onclick = async () => {
+  const username = $('newname').value.trim();
+  if(!/^[\p{L}\p{N}_.]{3,20}$/u.test(username)) return say('Ad 3–20 simvol olsun: hərf, rəqəm, nöqtə və ya _.');
+  $('rename').disabled = true;
+  const { data, error } = await db.from('profiles').update({ username }).eq('id', uid).select();
+  $('rename').disabled = false;
+  if(error) return say(error.code === '23505' ? 'Bu ad tutulub.' : 'Alınmadı: ' + error.message);
+  if(!data.length) return say('Alınmadı: icazə yoxdur.');
+  await start();
+  say('Ad dəyişdirildi.');
 };
 
 async function auth(fn){
